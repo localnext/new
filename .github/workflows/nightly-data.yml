@@ -1,0 +1,100 @@
+name: nightly-data
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Rebuild and publish even if nothing changed upstream"
+        type: boolean
+        default: false
+  push:
+    branches: [main, master]
+    paths:
+      - .github/workflows/nightly-data.yml
+      - scripts/**
+      - sources.yaml
+      - requirements.txt
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-data
+  cancel-in-progress: false
+
+jobs:
+  data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      PRIVATE_REPO: ${{ vars.PRIVATE_RELEASE_REPO }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - run: pip install -r requirements.txt
+
+      - uses: actions/cache@v6
+        with:
+          path: out/raw
+          key: raw-${{ github.run_id }}
+          restore-keys: raw-
+
+      - name: Download sources
+        run: python scripts/fetch.py
+        env:
+          SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
+
+      - name: Fetch previous public release
+        run: |
+          mkdir -p prev
+          gh release download latest-data -D prev -p manifest.json -p yozora.sqlite.zst || true
+
+      - name: Fetch previous private manifest
+        if: vars.PRIVATE_RELEASE_REPO != ''
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          mkdir -p prev-private
+          gh release download latest-data --repo "$PRIVATE_REPO" -D prev-private -p manifest.json || true
+
+      - name: Build bundles
+        id: build
+        env:
+          FORCE: ${{ inputs.force == true || github.event_name == 'push' }}
+          WITH_PRIVATE: ${{ vars.PRIVATE_RELEASE_REPO != '' }}
+        run: |
+          args=(--prev-manifest prev/manifest.json --prev-db prev/yozora.sqlite.zst --prev-private-manifest prev-private/manifest.json)
+          if [ "$FORCE" = "true" ]; then args+=(--force); fi
+          if [ "$WITH_PRIVATE" = "true" ]; then args+=(--private); fi
+          python scripts/build.py "${args[@]}"
+
+      - name: Publish public release
+        if: steps.build.outputs.changed == 'true'
+        run: |
+          TAG="data-$(date -u +%F)"
+          gh release delete "$TAG" --cleanup-tag -y || true
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "Data $TAG" --notes-file dist/NOTES.md --latest
+          gh release delete latest-data --cleanup-tag -y || true
+          gh release create latest-data dist/* --target "$GITHUB_SHA" --title "Latest data" --notes-file dist/NOTES.md --latest=false
+          gh release list --limit 200 --json tagName \
+            --jq '[.[] | select(.tagName | startswith("data-")) | .tagName] | sort | reverse | .[14:] | .[]' \
+            | xargs -r -I{} gh release delete {} --cleanup-tag -y
+          cat dist/NOTES.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish private release
+        if: steps.build.outputs.private_changed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.PRIVATE_REPO_TOKEN }}
+        run: |
+          gh release delete latest-data --repo "$PRIVATE_REPO" --cleanup-tag -y || true
+          gh release create latest-data dist-private/* --repo "$PRIVATE_REPO" --title "Latest private data" --notes-file dist-private/NOTES.md

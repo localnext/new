@@ -1,0 +1,31 @@
+sources:
+  - id: animeapi
+    url: https://animeapi.my.id/aa.json
+    license: "ODbL-1.0 + DbCL-1.0 (share-alike)"
+    attribution: "AnimeAPI (nattadasu) and Anime Offline Database"
+    redistribute: true
+
+  - id: fribb_anime_lists
+    url: https://raw.githubusercontent.com/Fribb/anime-lists/master/anime-list-full.json
+    license: "unknown - confirm before redistributing"
+    redistribute: false
+    required: false
+
+  - id: bangumi_data
+    url: https://unpkg.com/bangumi-data@0.3/dist/data.json
+    license: "CC BY 4.0"
+    attribution: "bangumi-data"
+    redistribute: true
+    required: false
+
+  - id: simkl_calendar
+    url: "https://data.simkl.in/calendar/anime.json?client_id=${SIMKL_CLIENT_ID}&app-name=yozora&app-version=1.0"
+    license: "proprietary (Simkl API terms)"
+    redistribute: false
+    required: false
+
+  - id: simkl_trending_week
+    url: "https://data.simkl.in/trending/anime_week.json?client_id=${SIMKL_CLIENT_ID}&app-name=yozora&app-version=1.0"
+    license: "proprietary (Simkl API terms)"
+    redistribute: false
+    required: false
